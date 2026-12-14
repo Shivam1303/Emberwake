@@ -160,9 +160,11 @@ export function dragon(id,style){
     for(const [m,geos] of parts)shoulder.add(new T.Mesh(mergeGeometries(geos),m))
     // Flex the outer wing bones and skin together with a small delay at the tips.
     const flex={value:0}
+    const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide})
     for(const mesh of shoulder.children){
       mesh.material=mesh.material.clone()
-      mesh.material.onBeforeCompile=shader=>{
+      mesh.customDepthMaterial=depth
+      mesh.material.onBeforeCompile=depth.onBeforeCompile=shader=>{
         shader.uniforms.flexion=flex
         shader.vertexShader='uniform float flexion;\n'+shader.vertexShader
           .replace('#include <begin_vertex>', '#include <begin_vertex>\n float span=max(0.,abs(position.x)-1.55); transformed.y+=flexion*span*span; transformed.z+=.045*span*span*abs(flexion);')
@@ -170,21 +172,39 @@ export function dragon(id,style){
     }
     wings.push({d,shoulder,flex,membrane:shoulder.children[0].material})
   }
-  return {root,pose(time,fold,heat,bank){
+  root.traverse(node=>{
+    if(node.isMesh)node.castShadow=node.receiveShadow=true
+  })
+  let phase=0,turn=0,lift=0
+  return {root,pose(time,fold,heat,bank,vy,dt){
+    // Integrate cadence so a sudden change of climb rate never skips a beat.
+    turn=T.MathUtils.damp(turn,bank,6,dt)
+    lift=T.MathUtils.damp(lift,T.MathUtils.clamp(vy/10,-1,1),7,dt)
+    const climb=Math.max(0,lift)
+    phase+=dt*(4.3+1.65*climb+.48*Math.abs(turn)-.86*fold)
+    const glide=T.MathUtils.smoothstep(Math.sin(time*1.13-.95),.37,.94)*(1-climb)*(1-Math.abs(turn))
+    const effort=(1-.88*glide)*(1-fold)
+    const stroke=phase-.21*Math.cos(phase)
+    const beat=Math.sin(stroke)
+    root.position.y-=.085*beat*effort
+    root.rotation.x+=.027*Math.cos(stroke)*effort
     for(const {p,moving} of tails){
       for(const [i,x,y,z] of moving){
         const v=(z-1.14)/3
-        p.setXY(i,x+v*v*(Math.sin(3*time-z*1.8)*.61+bank),y+.19*v*Math.sin(4*time-z))
+        p.setXY(i,x+v*v*(Math.sin(3*time-z*1.8)*(.56-.34*fold)+turn*1.17),
+          y+v*(.18*Math.sin(phase-z)*effort-.54*lift*v))
       }
       p.needsUpdate=true
     }
     for(const {d,shoulder,flex,membrane} of wings){
-      flex.value=-.073*Math.cos(4.3*time)*(1-fold)
+      flex.value=-.078*Math.cos(stroke)*effort-.019*glide-.025*fold
       membrane.emissiveIntensity=.28+heat*.59
       shoulder.rotation.order='YXZ'
-      shoulder.rotation.y=-d*fold*1.07
-      shoulder.rotation.z=d*((.1+Math.sin(4.3*time)*.33)*(1-fold)+fold*.38)
-      shoulder.scale.x=1-fold*.29
+      const recovery=Math.max(0,Math.cos(stroke))*effort
+      shoulder.rotation.y=-d*(fold*1.07+.13*recovery+.09*glide)
+      shoulder.rotation.x=.09*beat*effort-.11*lift
+      shoulder.rotation.z=d*(.1+.28*fold+beat*effort*(.34+.13*climb)-.07*d*turn)
+      shoulder.scale.x=1-fold*.29-.064*recovery
     }
     gold.emissive.set(style.wing).multiplyScalar(.76*heat)
   }}

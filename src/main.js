@@ -1,15 +1,18 @@
 import {river,heading,passage,clears,chapters} from './route.js'
 import * as T from 'three'
-import {dragons,realms,relics,newFlight,advance,focus,inReach,lineOfSight,chooseBond,goal,retryFlight,clamp} from './flight.js'
+import {dragons,realms,relics,newFlight,advance,focus,inReach,lineOfSight,chooseBond,goal,retryFlight,clamp,rivalTarget} from './flight.js'
 import {portraits,horizons,materialReady} from './art.js'
 import {dragon} from './dragon.js'
 import {valley} from './valley.js'
 import {actors} from './actors.js'
+import {frameFlight,introLength,reducedMotion} from './cinema.js'
+import {soundtrack} from './score.js'
 const $=id=>document.getElementById(id)
 const touch=matchMedia('(pointer:coarse),(max-width:840px)')
 const options={hero:0,region:0,relic:0}
 const keys=new Set(),taps=new Set()
 let journey=[]
+let introTime=0
 let mode='menu',renderer,stage,s,sound=true,audio,clock=0,previous=0,carry=0,toastUntil=0,hurtUntil=0
 const camera=new T.PerspectiveCamera(56,1,.16,375)
 const nav=document.querySelector('nav')
@@ -34,8 +37,12 @@ choices('dragons',dragons,'hero',(b,d,i)=>{
   b.append(icon,d.name)
 })
 choices('maps',realms,'region',(b,r,i)=>{
-  b.style.backgroundImage='linear-gradient(transparent,#030816d9),url('+horizons[i]+')'
-  b.textContent=r.name;b.title=r.difficulty+' · '+r.hazard
+  const vista=document.createElement('span'),image=document.createElement('i')
+  vista.className='vista'
+  image.style.backgroundImage='url('+horizons[i]+')'
+  vista.append(image)
+  b.append(vista,r.name)
+  b.title=r.difficulty+' · '+r.hazard
 })
 choices('weapons',relics,'relic',(b,r,i)=>{
   b.innerHTML='<svg viewBox="0 0 38 48" fill="none" stroke="currentColor" stroke-width="2.2" style="color:#'+r.color.toString(16).padStart(6,'0')+'"><path d="'+icons[i]+'"/></svg>'+r.name
@@ -84,17 +91,22 @@ function unlock(){
 $('audio').onclick=()=>{
   sound=!sound
   $('audio').textContent=sound?'Sound on':'Sound off'
-  unlock();note(523)
+  unlock()
+  if(stage&&audio)stage.score??=soundtrack(audio,s.region)
+  note(523)
 }
 function activate(value){
   keys.clear();taps.clear()
   document.querySelectorAll('.held').forEach(b=>b.classList.remove('held'))
   mode=value
   $('roost').hidden=!['menu','help','loading'].includes(mode)
-  $('game').hidden=!['flight','end','paused','bond'].includes(mode)
+  $('game').hidden=!['intro','flight','end','paused','bond'].includes(mode)
+  $('intro').hidden=mode!=='intro'
+  stage?.score?.play(sound&&(mode==='intro'||mode==='flight'))
   $('hud').hidden=mode!=='flight'
   $('overlay').hidden=!['paused','end','help','error','bond'].includes(mode)
-  nav.hidden=mode!=='menu'
+  nav.hidden=mode!=='menu'&&mode!=='paused'
+  $('help').hidden=mode!=='menu'
   $('home').hidden=mode==='help'||mode==='bond'
   $('continue').hidden=true
   $('again').hidden=mode==='bond'
@@ -103,8 +115,11 @@ function activate(value){
 }
 function dispose(){
   if(!stage)return
+  stage.score?.dispose()
   const resources=new Set()
   stage.scene.traverse(node=>{
+    if(node.isLight&&node.shadow)resources.add(node.shadow)
+    if(node.customDepthMaterial)resources.add(node.customDepthMaterial)
     if(node.geometry)resources.add(node.geometry)
     if(node.isInstancedMesh)resources.add(node)
     if(node.material){
@@ -125,22 +140,35 @@ async function start(retry=false){
     await materialReady
     if(!renderer){
       renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance'})
+      renderer.shadowMap.enabled=true
+      renderer.shadowMap.type=T.PCFSoftShadowMap
+      renderer.shadowMap.autoUpdate=false
       $('game').appendChild(renderer.domElement)
       resize()
     }
     dispose()
     s=retry===true?retryFlight(s):newFlight(options.hero,options.region,options.relic)
     const scene=new T.Scene(), world=valley(scene,s), drake=dragon(s.hero,s.dragon), fx=actors(scene,s)
-    scene.add(drake.root)
-    stage={scene,world,drake,fx}
+    const foe=dragon(s.rival.form,s.rival)
+    foe.root.scale.setScalar(1.08)
+    scene.add(drake.root,foe.root)
+    stage={scene,world,drake,foe,fx,score:sound&&audio?soundtrack(audio,s.region):null}
+    $('rivalName').textContent=s.rival.name+' '+s.rival.title
+    $('rival').style.setProperty('--rival',s.rival.color)
     clock=carry=toastUntil=hurtUntil=0
     $('who').textContent=s.dragon.name
     $('skill').textContent=s.dragon.skill
     $('cast').textContent=touch.matches?'Cast':s.weapon.name
     $('toast').textContent=''
-    activate('flight')
+    introTime=0
+    const showIntro=retry!==true&&!reducedMotion.matches
+    $('realmNumber').textContent='Realm '+['I','II','III'][s.region]
+    $('realmName').textContent=s.realm.name
+    $('arrival').textContent=chapters[s.region][0]
+    activate(showIntro?'intro':'flight')
     note(196);note(294,.44,.11);note(392,.54,.22)
     draw(0)
+    previous=performance.now()
   }catch(err){
     console.error(err)
     activate('error')
@@ -160,6 +188,7 @@ function instructions(help){
     '<div>Line up inside the white brackets. Hold <b>'+(touch.matches?'Cast':'F')+'</b> to use '+a.name+'. '+a.text+'.</div>'+
     '<div><b>'+(touch.matches?'Tap ':'Q · ')+d.skill+'</b> when full. '+d.effect+'</div>'+
     '<div>Follow turquoise markers through hazards. Gold arches heal. Avoid red lanes. '+r.hazard+'</div>'+
+    '<div>A rival dragon races you for the cages. Steer into it to <b>shove</b> it into walls, then strike while it is exposed. Fly in its wake to gain speed. Dive or climb when it lines up a ram. Break it and it returns every stolen hatchling.</div>'+
     '<div>Three sections · 3.15 km · Checkpoints at each new section and the guardian.</div>'
   $('again').textContent=help?'Back to dragons':'Resume'
 }
@@ -188,7 +217,9 @@ function finish(){
   }catch{}
   $('kicker').textContent=s.realm.name+' · '+s.dragon.name
   $('heading').textContent=s.win?(s.rescued===6?'Brood reunited':'Guardian fallen'):'Flight ended'
+  const r=s.rival
   $('copy').innerHTML='<b>'+s.rescued+' / 6 hatchlings freed</b> &nbsp; · &nbsp; '+s.lit+' / 6 arches<br>'+s.cleared+' / 14 passages · '+formatTime(s.elapsed)+'<br>'+s.points+' points &nbsp; · &nbsp; Realm best '+best+
+    '<div>'+(r.beaten?r.name+' was broken'+(r.returned?' and returned '+r.returned+' hatchling'+(r.returned>1?'s':''):'')+'.':r.name+' escaped'+(r.stolen?' with '+r.stolen+' hatchling'+(r.stolen>1?'s':''):'')+'.')+'</div>'+
     (s.win?'':'<div>Break the red eyes before their curses land.</div>')
   if(s.win){
     journey.push({score:s.points,seconds:s.elapsed})
@@ -206,8 +237,9 @@ function finish(){
 }
 function pause(){
   if(mode==='paused')activate('flight')
-  else if(mode==='flight')instructions(false)
+  else if(mode==='flight'||mode==='intro')instructions(false)
 }
+$('skip').onclick=()=>{if(mode==='intro')activate('flight')}
 $('continue').onclick=()=>{
   options.region=(s.region+1)%realms.length
   select()
@@ -231,6 +263,11 @@ for(const b of buttons){
   b.onlostpointercapture=b.onpointerup=b.onpointercancel=()=>press(b.dataset.key,false)
 }
 window.addEventListener('keydown',e=>{
+  if(mode==='intro'&&['Space','Enter','Escape'].includes(e.code)){
+    e.preventDefault()
+    if(!e.repeat)activate('flight')
+    return
+  }
   if(mode==='bond'&&['Digit1','Digit2'].includes(e.code))$(e.code==='Digit1'?'haste':'ward').click()
   if(['Escape','KeyP'].includes(e.code)&&!e.repeat){
     if(mode==='help')activate('menu');else pause()
@@ -246,11 +283,12 @@ window.addEventListener('keydown',e=>{
   }
 })
 window.addEventListener('keyup',e=>press(e.code,false))
-window.addEventListener('blur',()=>{if(mode==='flight')pause()})
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='flight')pause()})
+function autoPause(){if(mode==='flight'||mode==='intro')pause()}
+window.addEventListener('blur',autoPause)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)autoPause()})
 function toast(msg){$('toast').textContent=msg;toastUntil=clock+1.2}
 function consume(){
-  for(const {type,e,name} of s.events){
+  for(const {type,e,name,won,credit,returned} of s.events){
     if(e)stage.fx.burst(e.x,e.y,-e.at,type==='impact'?16:112,type==='impact'?5:15)
     switch(type){
       case 'saved':toast('Hatchling freed   +250');note(587);note(880,.45,.12);break
@@ -264,6 +302,16 @@ function consume(){
       case 'hurt':hurtUntil=clock+.37;note(126,.32,0,46,'triangle');break
       case 'ring':toast('Arch blessing   +150');note(740,.5);break
       case 'miss':toast('Prison missed');break
+      case 'rivalArrive':toast(s.rival.name+' '+s.rival.title+' hunts your brood');note(98,.9,0,73,'sawtooth');note(147,.7,.2,110,'sawtooth');break
+      case 'rivalFire':note(300,.09,0,120,'square');break
+      case 'stolen':toast(s.rival.name+' stole a hatchling');note(392,.3,0,196,'triangle');note(262,.5,.2,98,'triangle');break
+      case 'windup':note(220,.85,0,660,'sawtooth');break
+      case 'clash':toast(won?'Shoved '+s.rival.name+' · Exposed':'Rammed by '+s.rival.name);note(won?90:70,.25,0,40,'square');break
+      case 'rivalCrash':toast(s.rival.name+' hit the '+name+(credit?'   +200':''));note(110,.5,0,35,'sawtooth');break
+      case 'rivalYield':toast(s.rival.name+' yields'+(returned?' · '+returned+' returned':'')+'   +400');note(523);note(659,.4,.12);note(784,.6,.24);break
+      case 'rivalAlly':toast(s.rival.name+' fights beside you');note(659,.5);break
+      case 'rivalSides':toast(s.rival.name+' sides with '+s.realm.boss);note(82,.9,0,55,'sawtooth');break
+      case 'draft':toast('Slipstream · Speed up');note(600,.3,0,900);break
     }
   }
   s.events.length=0
@@ -274,6 +322,7 @@ function formatTime(seconds){
 function hud(){
   const low=s.y<5,t=touch.matches,targets=focus(s)
   const target=targets.find(e=>inReach(s,e))||targets[0],locked=target&&inReach(s,target)
+  const r=s.rival,gap=r.d-s.distance,duel=!locked&&rivalTarget(s)
   const steer=target&&(target.x>s.x?'Steer right →':'← Steer left')
   const how=t?'Hold Cast':'Hold F to cast'
   let hint=t?'Steer with arrows · Hold Dive to charge':'A / D steer · Hold Space to dive'
@@ -284,7 +333,10 @@ function hud(){
       const wall=s.obstacles.find(o=>!o.passed&&o.at>s.distance&&o.at<target.at)
       if(wall)hint=passage(wall,s.x)+' · Clear the passage'
     }
-  }else if(s.heat===1)hint=(t?'Tap ':'Q · ')+s.dragon.skill+' ready'
+  }else if(duel&&r.stun)hint=r.name+' exposed · '+how+' now'
+  else if(!r.beaten&&r.arrived&&!s.phase&&Math.abs(gap)<6)hint=(r.x>s.x?'Steer right →':'← Steer left')+' into '+r.name+' to shove it'
+  else if(duel)hint=how+' · '+r.name+' shrugs off bolts until shoved'
+  else if(s.heat===1)hint=(t?'Tap ':'Q · ')+s.dragon.skill+' ready'
   else if(low)hint='Skimming · Charging magic'
   $('hint').textContent=hint
   $('target').textContent=target?(target.kind==='prison'?'Prison':target.kind==='boss'?s.realm.boss:'Cursed eye')+'  ·  '+Math.ceil(target.hp)+' HP  ·  '+Math.ceil(target.at-s.distance)+' m':s.realm.name+' · '+Math.round(s.heat*100)+'% magic'
@@ -299,38 +351,63 @@ function hud(){
   $('mana').style.width=(s.heat*100)+'%'
   $('skill').parentNode.classList.toggle('ready',s.heat===1)
   const danger=s.curses.some(c=>Math.abs(s.x-c.x)<c.width)
-  $('warning').textContent=s.overheat?'Too hot · Climb!':danger?'Leave the red lane!':s.freeze?'Moonveil · '+Math.ceil(s.freeze)+'s':s.shield?'Shield · '+Math.ceil(s.shield)+'s':''
+  const ram=r.windup||r.lunge
+  $('warning').textContent=ram?r.name+' is ramming · '+(r.windup>.45?'Get ready':s.y<5?'Climb now!':'Dive now!'):s.overheat?'Too hot · Climb!':danger?'Leave the red lane!':s.freeze?'Moonveil · '+Math.ceil(s.freeze)+'s':s.shield?'Shield · '+Math.ceil(s.shield)+'s':''
   const next=s.obstacles.find(o=>!o.passed && o.at>s.distance && o.at-s.distance<57)
-  if(next && !danger && !s.overheat){
+  if(next && !danger && !s.overheat && !ram){
     $('warning').textContent=passage(next,s.x)+' · '+next.name+' · '+Math.ceil(next.at-s.distance)+' m'
     const safe=clears(next,s.x,s.y)
     $('warning').className=safe?'safe':'move'
     if(!target||!lineOfSight(s,target))$('hint').textContent=safe?'Hold your line':next.kind==='D'?(t?'Hold Dive':'Hold Space'):next.kind==='U'?'Release to climb':(t?'Steer with arrows':'Steer with A / D')
   }else $('warning').className=''
+  $('rival').classList.toggle('ally',r.beaten)
+  $('rival').classList.toggle('exposed',!!r.stun&&!r.beaten)
+  $('rivalHp').style.width=(r.beaten?100:r.hp/r.max*100)+'%'
+  $('rivalNote').textContent=r.beaten?'Ally':!r.arrived?'Approaching':
+    (s.phase?'With '+s.realm.boss:Math.abs(gap)<3?'Alongside':Math.round(Math.abs(gap))+' m '+(gap>0?'ahead':'behind'))+
+    (r.stolen?' · Holds '+r.stolen:'')+(s.draft?' · Slipstream':'')+(r.stun?' · Exposed':'')
   if(clock>toastUntil)$('toast').textContent=''
   $('hit').style.opacity=clamp((hurtUntil-clock)*4,0,1)
 }
 function draw(dt){
   const {scene,drake,world,fx}=stage
-  const z=-s.distance,bank=-s.vx/s.dragon.turn,a=camera.aspect
-  const range=Math.max(11.9,11.5/a)
+  const z=-s.distance,bank=-s.vx/s.dragon.turn
   const x=river(s.region,s.distance),bend=heading(s.region,s.distance)
-  camera.position.set(x+s.x*.82-bend*range,s.y*.75+5.4,z+range)
-  camera.lookAt(x+s.x*.85+bend*7,s.y*.81+1.89,z-7)
+  const progress=mode==='intro'?introTime/introLength:1
+  frameFlight(camera,s,progress)
+  if(mode==='intro'){
+    $('intro').style.opacity=1-T.MathUtils.smoothstep(progress,.76,1)
+    $('place').style.transform='translateY('+(-progress*15)+'px)'
+  }
+  stage.score?.update(s)
   const model=drake.root
-  model.position.set(x+s.x,s.y+Math.sin(clock*4.3)*.068,z)
+  model.position.set(x+s.x,s.y,z)
   model.rotation.set(s.vy*.037,bank*.28-Math.atan(bend),bank*.49,'YXZ')
-  drake.pose(clock,s.fold,s.heat,bank)
+  drake.pose(clock,s.fold,s.heat,bank,s.vy,dt)
+  const r=s.rival,foe=stage.foe.root,lean=-r.vx/r.turn
+  foe.visible=r.arrived&&!(r.flash>0&&Math.floor(clock*30)%2)
+  foe.position.set(river(s.region,r.d)+r.x,r.y,-r.d)
+  foe.rotation.set(r.vy*.037,lean*.28-Math.atan(heading(s.region,r.d)),lean*.49,'YXZ')
+  stage.foe.pose(clock+1.7,clamp((8-r.y)/6.8,0,1),r.windup||r.lunge?1:r.stun?.7:.15,lean,r.vy,dt)
   world.update(s,clock,renderer,camera)
   fx.draw(s,dt)
-  hud()
+  if(mode==='flight')hud()
+  // The reflection pass reuses the previous depth map.
+  renderer.shadowMap.needsUpdate=true
   renderer.render(scene,camera)
 }
 function frame(now){
   requestAnimationFrame(frame)
-  if(mode!=='flight')return
-  const dt=clamp((now-previous)/1000,0,.12)
-  previous=now;clock+=dt;carry+=dt
+  if(mode!=='flight'&&mode!=='intro')return
+  const elapsed=Math.max(0,(now-previous)/1000),dt=Math.min(elapsed,.12)
+  previous=now;clock+=dt
+  if(mode==='intro'){
+    introTime+=elapsed
+    if(introTime>=introLength||reducedMotion.matches)activate('flight')
+    draw(dt)
+    return
+  }
+  carry+=dt
   const down=(...codes)=>codes.some(code=>keys.has(code)||taps.has(code))
   const input={turn:Number(down('ArrowRight','KeyD'))-Number(down('ArrowLeft','KeyA')),dive:down('Space'),fire:down('KeyF'),skill:down('KeyQ')}
   while(carry>=1/120){advance(s,input,1/120);taps.clear();carry-=1/120}

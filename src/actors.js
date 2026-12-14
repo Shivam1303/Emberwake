@@ -61,7 +61,7 @@ export function actors(scene,s){
   const black=new T.MeshStandardMaterial({color:0x54416c,map:rock,bumpMap:rock,bumpScale:.18,metalness:.3})
   const glow=color=>new T.MeshBasicMaterial({color,fog:false,side:T.DoubleSide})
   const silk=glow(0x61ffec),danger=glow(0xff3248),white=glow(0xfffbd0)
-  const tint=glow(s.weapon.color),power=glow(s.dragon.wing)
+  const tint=glow(s.weapon.color),power=glow(s.dragon.wing),foe=glow(s.rival.wing)
   const young=new T.MeshStandardMaterial({color:0x30d5cc,map:tile(1),emissive:0x147274,emissiveIntensity:.74,side:T.DoubleSide})
   const tex=halo()
   const shine=(parent,color,size)=>{
@@ -159,7 +159,13 @@ export function actors(scene,s){
     shine(child.body,0x40d9ed,1.4)
     return child
   })
-  const bolts=Array.from({length:15},()=>{
+  // Hatchlings the rival has carried off trail behind it in its own colours.
+  const captives=Array.from({length:6},()=>{
+    const child=hatchling(scene,black,foe)
+    shine(child.body,s.rival.wing,1.2)
+    return child
+  })
+  const bolts=Array.from({length:18},()=>{
     const g=group(scene)
     const orb=add(g,new T.IcosahedronGeometry(.28,1),tint)
     shine(g,s.weapon.color,2.1)
@@ -208,12 +214,21 @@ export function actors(scene,s){
       body.rotation.y=yaw-s.vx*.02
       body.scale.setScalar(.91);flap(t+i)
     })
+    const r=s.rival
+    captives.forEach(({body,flap},i)=>{
+      body.visible=r.arrived&&!r.beaten&&i<r.stolen
+      if(!body.visible)return
+      const sign=i%2?1:-1,back=2.6+Math.floor(i/2)*2.2
+      body.position.set(offset(r.d-back)+r.x+sign*(2.6+i*.6),r.y+1.2+Math.sin(3*t+i)*.3,-r.d+back)
+      body.rotation.y=yaw;body.scale.setScalar(.8);flap(t+i*1.3)
+    })
     bolts.forEach(({g,orb},i)=>{
       const p=s.shots[i];g.visible=!!p
       if(!p)return
       g.position.set(offset(p.at)+p.x,p.y,-p.at)
-      orb.material=p.side?silk:tint
-      g.scale.setScalar(p.side?.57:s.relic===2?2:s.relic===1?1.2:.91)
+      const theirs=p.by==='rival'||p.by==='ally'
+      orb.material=theirs?foe:p.side?silk:tint
+      g.scale.setScalar(theirs?.75:p.side?.57:s.relic===2?2:s.relic===1?1.2:.91)
       g.lookAt(2*g.position.x-offset(p.e.at)-p.e.x,2*p.y-p.e.y,p.e.at-2*p.at)
     })
     warnings.forEach(({g,mat,falling},i)=>{

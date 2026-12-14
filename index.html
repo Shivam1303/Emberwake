@@ -5,7 +5,15 @@
 <title>Emberwake · The Lost Brood</title>
 <style>/* CSS */</style></head>
 <body>
-<div id="game"></div>
+<div id="game" hidden></div>
+<section id="intro" hidden>
+  <div id="place">
+    <small id="realmNumber"></small>
+    <h2 id="realmName"></h2>
+    <div id="arrival"></div>
+  </div>
+  <button id="skip">Skip intro &nbsp; ›</button>
+</section>
 <main id="roost">
   <div id="art"></div>
   <header>
@@ -31,6 +39,7 @@
     <div class="center"><small id="mission"></small><div class="bar" id="routeTrack"><i id="progress"></i></div><small id="timer"></small></div>
     <div class="right"><small id="score"></small><button id="pause">Pause</button></div>
   </div>
+  <div id="rival"><small id="rivalName"></small><span class="bar"><i id="rivalHp"></i></span><small id="rivalNote"></small></div>
   <div id="warning"></div>
   <div id="toast"></div>
   <div id="tips"><div id="hint"></div><div id="target"></div></div>

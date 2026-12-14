@@ -5,6 +5,7 @@ import {masonry} from './masonry.js'
 import {landscape,landmarks} from './landscape.js'
 import {trials} from './trials.js'
 import {riverSurface} from './water.js'
+import {daylight} from './lighting.js'
 
 export function valley(scene,state){
   const {region,realm}=state
@@ -21,7 +22,7 @@ export function valley(scene,state){
   const rim=new T.DirectionalLight(0xffe6d1,.89)
   rim.position.set(10,12,8)
   town.add(key,skyLight,rim)
-  const tick={value:0},make=masonry(scene,region,tick)
+  const tick={value:0}
   const mistMap=document.createElement('canvas')
   mistMap.width=mistMap.height=96
   const ctx=mistMap.getContext('2d'),mistGradient=ctx.createRadialGradient(48,48,0,48,48,48)
@@ -29,6 +30,8 @@ export function valley(scene,state){
   mistGradient.addColorStop(1,'#ffffff00')
   ctx.fillStyle=mistGradient;ctx.fillRect(0,0,96,96)
   const mistTexture=new T.CanvasTexture(mistMap)
+  const light=daylight(scene,key,region,mistTexture)
+  const make=masonry(scene,region,tick,light)
   const haze=new T.SpriteMaterial({map:mistTexture,color:realm.fog,transparent:true,depthWrite:false,opacity:.76})
   const horizon=new T.Sprite(haze);horizon.scale.set(165,53,1);town.add(horizon)
   const falling=new T.ShaderMaterial({
@@ -68,8 +71,11 @@ export function valley(scene,state){
   const banks=landscape(town,region,make,cascade)
   const monuments=landmarks(town,region,make)
   const updateTrials=trials(town,state,make)
-  town.traverse(node=>node.layers.enable(1))
-  const reflect=riverSurface(scene,region,tick)
+  town.traverse(node=>{
+    node.layers.enable(1)
+    if(node.isMesh&&!node.material.transparent)node.castShadow=true
+  })
+  const reflect=riverSurface(scene,region,tick,light)
   const hearth=new T.PointLight(0xff8224,0,16)
   scene.add(hearth)
   const dust=new T.BufferGeometry(),pts=[]
@@ -83,12 +89,18 @@ export function valley(scene,state){
     const x=river(region,s.distance)
     horizon.position.set(x,2,-s.distance-151)
     tick.value=time
+    light.update(s.distance,time)
+    skyLight.intensity=lava?1.4+.17*Math.sin(time*4.3):1.4
     banks(s.distance,time)
     monuments(s.distance,time)
     updateTrials(s)
     for(const {out,z} of falls){
       out.visible=-z>s.distance-29&&-z<s.distance+109
-      if(out.visible)for(let j=1;j<5;j++)out.children[j].position.y=.44+.4*Math.sin(time*2.7+z+j)
+      if(out.visible)for(let j=1;j<5;j++){
+        const puff=out.children[j],age=(time*.63+j*.25+Math.abs(z))%1
+        puff.position.y=.24+age*age*(lava?3:1.8)
+        puff.scale.y=(1.8+j*.5)*Math.sin(Math.PI*age)
+      }
     }
     const aspect=camera.aspect
     sky.repeat.set(Math.min(1,aspect/1.78),Math.min(1,1.78/aspect))
