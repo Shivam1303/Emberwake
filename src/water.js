@@ -1,9 +1,10 @@
 import * as T from 'three'
 import {river} from './route.js'
+import {sunlightGLSL} from './lighting.js'
 
 // Reproject the reflected architecture into the river plane. Only layer 1
 // (shoreline, bridges and scenery) goes into the small reflection target.
-export function riverSurface(scene,region,tick){
+export function riverSurface(scene,region,tick,light){
   const lava=region===2
   const mirror=new T.PerspectiveCamera(),view=new T.Vector3()
   mirror.layers.set(1)
@@ -23,6 +24,7 @@ export function riverSurface(scene,region,tick){
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
     fragmentShader:`
+      ${sunlightGLSL}
       varying vec3 p;
       uniform float tick,region;
       uniform vec3 fogTint,hero;
@@ -59,7 +61,7 @@ export function riverSurface(scene,region,tick){
           vec2 r=vec2(b-.5,wave-.5)*vec2(.041,.158);
           vec3 reflection=texture2D(image,clamp(coord+r,.001,.999)).rgb;
           float angle=pow(1.-abs(v.y),2.);
-          float sky=exp(-abs(v.x+.34)*9.);
+          float sky=exp(-abs(v.x+.64*sunDir.x)*9.)*sunPower;
           vec3 water=mix(vec3(.003,.091,.108),vec3(.009,.33,.292),wave);
           if(region>.5)water=water*vec3(.69,.17,.42)+vec3(.008,.005,.038);
           col=mix(water,reflection,.24+.63*angle);
@@ -68,7 +70,7 @@ export function riverSurface(scene,region,tick){
           col+=glint*.18*smoothstep(.74,.87,wave);
         }
         vec2 offset=p.xz-hero.xz;
-        col*=1.-.63*exp(-dot(offset,offset)*.18)*(1.-hero.y*.069);
+        col*=mix(region>1.5?.81:.48,1.,sunlight(p));
         float wake=smoothstep(0.,1.,offset.y)*(1.-smoothstep(2.,12.,offset.y));
         float line=abs(abs(offset.x)-.42*offset.y);
         col+=vec3(.3,.63,.66)*exp(-line*3.)*wake*(1.-smoothstep(1.4,3.4,hero.y))*wave;
@@ -76,6 +78,7 @@ export function riverSurface(scene,region,tick){
         #include <colorspace_fragment>
       }`
   })
+  light.bind(material)
   const sheet=new T.Mesh(new T.PlaneGeometry(520,370).rotateX(-Math.PI/2),material)
   scene.add(sheet);sheet.frustumCulled=false
   material.addEventListener('dispose',()=>target.dispose())

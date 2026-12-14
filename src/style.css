@@ -33,6 +33,31 @@ small{color:var(--gold);display:block;font-size:10px}
 #maps button[aria-pressed=true],#weapons button[aria-pressed=true],#maps button:hover,#weapons button:hover{border-color:var(--gold);box-shadow:inset 0 0 12px #ffdc8f33;color:var(--gold)}
 #maps button[aria-pressed=true]:before,#weapons button[aria-pressed=true]:before{content:"";position:absolute;top:-4px;width:7px;height:7px;background:var(--gold);transform:rotate(45deg)}
 #weapons button{background:#0b101ecf;gap:4px}
+#maps button{isolation:isolate;background:#080d19}
+#maps .vista{position:absolute;inset:0;overflow:hidden;z-index:-1;pointer-events:none}
+.vista i,.vista:after,.vista:before{content:"";position:absolute;inset:0}
+.vista i{background-size:cover;background-position:center;inset:-12%;animation:pan 10s ease-in-out infinite alternate;animation-play-state:paused}
+.vista:before{z-index:1;background:linear-gradient(transparent 22%,#030716e8)}
+.vista:after{z-index:2;color:#ffe3a2;background:radial-gradient(circle,currentColor 0 1px,transparent 1.6px) 0 0/37px 43px,radial-gradient(circle,currentColor 0 .7px,transparent 1.5px) 0 0/61px 31px;mask-image:linear-gradient(transparent,#0009 40%,transparent 85%);opacity:0}
+#maps button:nth-child(2) .vista:after{color:#abdfff}
+#maps button:nth-child(3) .vista:after{color:#ffb259}
+#maps button:is([aria-pressed=true],:hover,:focus-visible) i{animation-play-state:running}
+#maps button:is([aria-pressed=true],:hover,:focus-visible) .vista:after{opacity:1;animation:sparks 6s linear infinite}
+@keyframes pan{from{transform:translateX(-7%)}to{transform:translateX(7%) scale(1.13)}}
+@keyframes sparks{to{background-position:37px -43px,-61px -62px}}
+#intro{position:absolute;inset:0;overflow:hidden;background:linear-gradient(#020514a6,transparent 50%);color:#fff5dc}
+#intro:before,#intro:after{content:"";position:absolute;left:0;right:0;height:8%;background:#03050a;pointer-events:none}
+#intro:after{bottom:0}
+#place{position:absolute;inset:18% 0 auto;text-align:center;text-shadow:0 2px 16px #080716,0 1px 4px #080716}
+#place small{display:flex;align-items:center;justify-content:center;gap:1.3em;letter-spacing:.42em}
+#place small:before,#place small:after{content:"";width:min(13vw,112px);height:1px;background:linear-gradient(90deg,transparent,var(--gold))}
+#place small:after{transform:rotate(180deg)}
+#place h2{font:normal min(10vw,11vh,100px)/1.1 Georgia,serif;margin:.12em 0 .19em;letter-spacing:-.025em}
+#arrival{font:italic clamp(14px,2.6vh,25px) Georgia,serif}
+#skip{position:absolute;right:4%;bottom:0;height:8%;min-height:38px;padding:0 12px;z-index:1;font:600 11px Arial;letter-spacing:.16em;text-transform:uppercase;color:var(--gold);text-shadow:0 1px 4px #000}
+@media(prefers-reduced-motion:reduce){
+ #maps .vista i,#maps .vista:after{animation:none!important}
+}
 #weapons svg{width:clamp(20px,4.5vh,48px);height:55%;filter:drop-shadow(0 0 7px currentColor)}
 .gold{min-height:52px;padding:16px 26px;letter-spacing:.17em;font-size:13px;color:#332100;background:linear-gradient(105deg,#edbe70,#ffedc1 53%,#deab5a);border:1px solid #fce0a9;clip-path:polygon(5% 0,95% 0,100% 50%,95% 100%,5% 100%,0 50%);white-space:nowrap}
 .gold:hover{filter:brightness(1.15)}
@@ -54,6 +79,15 @@ h2{font-size:clamp(40px,6vw,74px);margin:.18em 0 .35em}
 .bar{display:block;margin:9px auto;background:#131328bd;height:6px;border:1px solid #fff5c975;max-width:340px}
 .bar i{display:block;height:100%;background:var(--gold)}
 #warning,#toast,#tips{position:absolute;left:50%;transform:translateX(-50%);text-align:center;text-shadow:0 1px 6px black;max-width:100%;width:max-content}
+#rival{--rival:#e3a33a;position:absolute;right:4vw;top:calc(4vh + 62px);width:min(260px,40vw);text-align:right;text-shadow:0 1px 4px #000}
+#rival small{color:var(--rival)}
+#rival .bar{margin:6px 0 5px auto;max-width:none;border-color:color-mix(in srgb,var(--rival) 60%,transparent)}
+#rival .bar i{background:var(--rival);transition:width .15s}
+#rival #rivalNote{color:#fff4dc}
+#rival.exposed .bar{box-shadow:0 0 10px var(--rival)}
+#rival.exposed #rivalNote{color:#fff}
+#rival.ally .bar i{background:#61ffec}
+#rival.ally small{color:#9ff9ee}
 #warning{top:17%;font-size:14px;background:#8b0e2bed;padding:8px 20px}
 #warning:empty{display:none}
 #toast{top:26%;font-size:16px;color:#fff1b3}
@@ -79,6 +113,8 @@ kbd{color:var(--gold);letter-spacing:.06em;margin-right:5px}
  #mission,#stats small,#target{font-size:9px;letter-spacing:.08em}
  #hint{font-size:10px}
  #warning,#toast{font-size:11px}
+ #rival{top:calc(3vh + 50px);width:46vw}
+ #rival small{font-size:9px;letter-spacing:.06em}
 }
 @media(max-aspect-ratio:1/1){
  header{font-size:13px;letter-spacing:.09em;gap:5px;top:3.4%}
@@ -146,12 +182,14 @@ kbd{color:var(--gold);letter-spacing:.06em;margin-right:5px}
 }
 @media(max-width:840px) and (orientation:portrait){
  #tips{bottom:auto;top:12%;padding:8px 14px}
+ #rival{top:auto;bottom:calc(4% + 62px)}
  #toast{top:27%}
  #warning{top:21%}
  #controls button{font-size:9px}
 }
 @media(max-height:530px) and (orientation:landscape){
  #tips{bottom:auto;top:15%}
+ #rival{top:auto;bottom:calc(4% + 62px)}
  #warning{top:27%}
  #toast{top:36%}
 }

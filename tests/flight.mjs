@@ -1,5 +1,5 @@
 import assert from 'assert'
-import {newFlight,advance,retryFlight,chooseBond,focus,realms,dragons,relics,goal} from '../src/flight.js'
+import {newFlight,advance,retryFlight,chooseBond,focus,realms,dragons,relics,goal,rivalTarget} from '../src/flight.js'
 const step=1/120
 function fly(s,sec,input={}){
   for(let i=0;i<sec*120&&!s.done;i++)advance(s,input,step)
@@ -65,6 +65,108 @@ for (let region=0;region<3;region++){
   assert.equal(river(region,goal),river(region,goal+34))
 }
 assert.equal(goal,3150)
+
+// Rival dragon: it steals cages it reaches first, shrugs off bolts unless
+// exposed, crashes when shoved into a passage, gives a slipstream, and
+// changes sides at the guardian.
+function quiet(region=0){
+  const s=newFlight(0,region,0)
+  s.rival.arrived=true;s.rival.curse=99;s.rival.ramCool=99
+  return s
+}
+{
+  const s=quiet(),r=s.rival,cage=s.enemies.find(e=>e.kind==='prison')
+  r.d=r.at=cage.at-3;r.x=cage.x;r.y=cage.y;r.mood=1;r.moodTime=99
+  s.x=-9
+  fly(s,.5)
+  assert(cage.stolen&&cage.hp===0&&r.stolen===1&&s.rescued===0)
+}
+{
+  const s=quiet(),r=s.rival
+  s.enemies.forEach(e=>e.gone=true)
+  r.d=r.at=20;r.x=0;r.y=8;r.mood=1;r.moodTime=99
+  assert(rivalTarget(s))
+  const before=r.hp
+  fly(s,1,{fire:true})
+  const plain=before-r.hp
+  assert(plain>0&&plain<2)
+  r.hp=before;r.stun=5;r.d=r.at=s.distance+20;r.x=0;r.y=8
+  fly(s,.3,{fire:true})
+  assert(before-r.hp>plain*.2*7/.3*.3,'exposed rivals take far more damage')
+}
+{
+  const s=quiet(),r=s.rival
+  s.enemies.forEach(e=>e.gone=true)
+  r.stolen=2;r.hp=.1;r.stun=5;r.d=r.at=20;r.x=0;r.y=8
+  const points=s.points
+  fly(s,.6,{fire:true})
+  assert(r.beaten&&s.rescued===2&&r.stolen===0&&s.points>=points+400)
+  assert(!rivalTarget(s))
+}
+{
+  const s=quiet(),r=s.rival
+  s.enemies.forEach(e=>e.gone=true)
+  const wall=s.obstacles.find(o=>o.kind==='L')
+  s.obstacles.forEach(o=>{o.passed=o.rival=o.at<wall.at})
+  s.gates.forEach(g=>g.passed=true)
+  s.distance=wall.at-20;s.section=Math.floor(s.distance/reach)
+  r.d=r.at=s.distance;r.x=-4.4;r.y=8;s.x=-9.8;s.y=8
+  const hp=r.hp
+  let crash
+  for(let i=0;i<240&&!crash;i++){
+    advance(s,{turn:i<60?1:-1},step)
+    crash=s.events.find(e=>e.type==='rivalCrash')
+    s.events.length=0
+  }
+  assert(crash&&crash.credit&&r.hp===hp-5,'a shoved rival crashes into the passage')
+}
+{
+  const s=quiet(),r=s.rival
+  s.enemies.forEach(e=>e.gone=true)
+  s.obstacles.forEach(o=>o.passed=o.rival=true)
+  r.mood=0;r.moodTime=99
+  r.d=r.at=s.distance+8;r.x=0;r.y=8;s.x=0;s.y=8
+  fly(s,.05)
+  assert(s.draft)
+  const base=s.realm.speed-1
+  assert(s.speed>=base+3.9)
+}
+{
+  const s=quiet(),r=s.rival
+  r.x=3;r.y=8;s.x=0;s.y=8
+  s.enemies.forEach(e=>e.gone=true)
+  const o=s.obstacles[0]
+  s.distance=r.d=o.at-40;r.ramCool=0
+  fly(s,.05)
+  assert(r.windup>0,'the rival telegraphs a ram near a passage')
+  const hp=s.hp
+  fly(s,1.6)
+  assert(s.hp===hp-1,'standing still through a ram costs a heart')
+  const dodge=quiet()
+  const q=dodge.rival
+  dodge.enemies.forEach(e=>e.gone=true)
+  const w=dodge.obstacles[0]
+  dodge.distance=q.d=w.at-40;q.x=3;q.y=8;dodge.x=0;dodge.y=8;q.ramCool=0
+  fly(dodge,.6)
+  fly(dodge,1.2,{dive:true})
+  assert(dodge.hp===dodge.dragon.hp,'changing height dodges the ram')
+}
+{
+  const s=quiet(),r=s.rival
+  r.stolen=2
+  s.distance=goal-.01;s.section=2
+  s.enemies.forEach(e=>{if(e!==s.boss)e.gone=true})
+  s.obstacles.forEach(o=>o.passed=o.rival=true);s.gates.forEach(g=>g.passed=true)
+  const life=s.boss.max
+  fly(s,.05)
+  assert(s.phase&&s.boss.max===life+16&&r.empower===16)
+  const again=retryFlight(s)
+  assert(again.phase&&again.boss.max===life+16&&again.rival.stolen===2)
+  // Hold the guardian out of reach so bolts go to the rival.
+  r.hp=.1;r.stun=5;s.freeze=5;s.boss.x=-10;s.boss.y=2.9
+  for(let i=0;i<180&&!r.beaten;i++){s.x=r.x;s.y=r.y;advance(s,{fire:true},step)}
+  assert(r.beaten&&s.boss.max===life&&s.rescued===2)
+}
 let victories=0,min=6,max=0
 const durations=[[],[],[]]
 for(const i of dragons.keys())for(const j of realms.keys())for(const k of relics.keys()){
@@ -107,12 +209,12 @@ for(const i of dragons.keys())for(const j of realms.keys())for(const k of relics
   assert.equal(s.distance,goal)
   assert(s.points>=1000)
   assert.equal(s.cleared,14)
-  assert.equal(s.rescued,6)
+  assert.equal(s.rescued+s.rival.stolen,6)
   assert(s.elapsed>140&&s.elapsed<235)
   durations[j].push(s.elapsed)
   victories++
 }
-console.log('Passed abilities, damage, defeat, altitude, rescue, and '+victories+' runs. Rescued '+min+' to '+max+' each.')
+console.log('Passed abilities, damage, defeat, altitude, rescue, rival, and '+victories+' runs. Rescued '+min+' to '+max+' each.')
 
 for(const [i,times] of durations.entries()){
   console.log(realms[i].name,Math.floor(Math.min(...times)),Math.ceil(Math.max(...times)),'seconds')
